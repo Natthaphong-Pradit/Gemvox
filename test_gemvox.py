@@ -63,7 +63,7 @@ def _verify_accessibility(root_widget) -> tuple[bool, str]:
 
 def main():
     print("=" * 65)
-    print(" GEMVOX v1.2.2 DIAGNOSTIC & UNIVERSAL DESIGN TEST")
+    print(" GEMVOX v1.2.3 DIAGNOSTIC & UNIVERSAL DESIGN TEST")
     print("=" * 65)
     all_ok = True
 
@@ -138,7 +138,7 @@ def main():
             app.setStyleSheet(build_studio_stylesheet())
 
             win = MainWindow()
-            assert win.tabs.count() == 6, f"Expected 6 tabs, got {win.tabs.count()}"
+            assert win.tabs.count() == 7, f"Expected 7 tabs, got {win.tabs.count()}"
             assert win.tabs.tabBar().focusPolicy() == Qt.StrongFocus, "TabBar must have StrongFocus"
 
             # Verify keyboard tab switching simulation
@@ -372,9 +372,105 @@ def main():
         print_result("Security (DPAPI & Decoy), UTF-8 Fallback & Progress Tracker", False, str(e))
         all_ok = False
 
+    # 10. Live Document Reader v1.2.3 (Page/Paragraph Model, OCR hook, Dual-Engine, Q&A)
+    try:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from gemvox.core.document_loader import (
+            DocumentModel,
+            DocumentPage,
+            load_structured_document,
+            parse_page_range,
+            split_into_paragraphs,
+        )
+        from gemvox.core.live_reader import (
+            ENGINE_GEMINI_LIVE,
+            ENGINE_TTS_QUEUE,
+            LiveReaderSession,
+            StreamingAudioPlayer,
+        )
+        from gemvox.core.document_qa import DocumentQAEngine
+
+        # 10a. Paragraph splitting & page range parsing
+        paras = split_into_paragraphs("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.")
+        assert len(paras) == 3 and paras[1] == "Second paragraph."
+        assert parse_page_range("2-4", 10) == (2, 4)
+        assert parse_page_range("", 5) == (1, 5)
+        assert parse_page_range("3", 5) == (3, 3)
+
+        # 10b. Structured document loading (TXT + Image OCR mock)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            sample_txt = tmp / "story.txt"
+            sample_txt.write_text("Para one.\n\nPara two.", encoding="utf-8")
+            doc_txt = load_structured_document(sample_txt)
+            assert doc_txt.page_count == 1 and doc_txt.total_paragraphs == 2
+
+            sample_img = tmp / "scan.png"
+            sample_img.write_bytes(b"\x89PNG\r\n\x1a\nfakepng")
+            with patch(
+                "gemvox.core.document_loader.ocr_image_bytes_with_gemini",
+                return_value="OCR Heading\n\nOCR Body paragraph.",
+            ):
+                doc_img = load_structured_document(sample_img, enable_ocr=True)
+                assert doc_img.page_count == 1
+                assert doc_img.ocr_page_count == 1
+                assert len(doc_img.pages[0].paragraphs) == 2
+
+            # 10c. LiveReaderSession navigation, dual-engine toggle & WAV export mock
+            session = LiveReaderSession()
+            multi_doc = DocumentModel(
+                title="TestBook.pdf",
+                source="TestBook.pdf",
+                pages=[
+                    DocumentPage(page_number=1, text="P1A\n\nP1B", paragraphs=["P1A", "P1B"]),
+                    DocumentPage(page_number=2, text="P2A", paragraphs=["P2A"]),
+                ],
+            )
+            session.set_document(multi_doc)
+            assert session.page_index == 0 and session.para_index == 0
+            assert session.next_paragraph() is True and session.para_index == 1
+            assert session.next_paragraph() is True and session.page_index == 1 and session.para_index == 0
+            assert session.prev_page() is True and session.page_index == 0
+            session.engine_mode = ENGINE_GEMINI_LIVE
+            assert session.engine_mode == ENGINE_GEMINI_LIVE
+            session.engine_mode = ENGINE_TTS_QUEUE
+
+            # Speed cycling on StreamingAudioPlayer
+            sp = StreamingAudioPlayer()
+            sp.set_speed(1.0)
+            assert sp.cycle_speed() == 1.25
+
+            # Export WAV mock
+            fake_pcm = b"\x00\x00" * 2400  # 0.1s silence at 24kHz int16
+            out_wav = tmp / "export_test.wav"
+            with patch.object(session, "_synthesize_paragraph_pcm", return_value=fake_pcm):
+                saved_p, dur = session.export_audio_to_wav(out_wav, scope="page")
+                assert Path(saved_p).is_file() and dur > 0.0
+
+            # 10d. DocumentQAEngine context & ask/summarize/translate mock
+            qa = DocumentQAEngine()
+            ctx_page, _ = qa.build_context(multi_doc, scope="page", page_index=0)
+            ctx_full, _ = qa.build_context(multi_doc, scope="document", page_index=0)
+            assert "P1A" in ctx_page and "P2A" not in ctx_page
+            assert "P1A" in ctx_full and "P2A" in ctx_full
+            with patch.object(qa, "_generate", return_value="Mock AI answer"):
+                ans = qa.ask(multi_doc, "What is on page 1?", scope="page", page_index=0)
+                assert ans == "Mock AI answer" and len(qa.history) == 1
+                assert qa.summarize(multi_doc, scope="page", page_index=0) == "Mock AI answer"
+                assert qa.translate(multi_doc, target_language="Thai", scope="page", page_index=0) == "Mock AI answer"
+
+        print_result("Live Document Reader v1.2.3 (OCR, Dual-Engine, Q&A)", True)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        print_result("Live Document Reader v1.2.3 (OCR, Dual-Engine, Q&A)", False, str(e))
+        all_ok = False
+
     print("=" * 65)
     if all_ok:
-        print(" ALL DIAGNOSTIC TESTS PASSED! Gemvox v1.2.2 is ready to run.")
+        print(" ALL DIAGNOSTIC TESTS PASSED! Gemvox v1.2.3 is ready to run.")
         print(" You can start Gemvox normally using 'Gemvox.bat' or 'python gemvox.py'.")
     else:
         print(" SOME CHECKS FAILED. Please review the missing dependencies above.")

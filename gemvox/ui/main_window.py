@@ -32,6 +32,7 @@ from gemvox.ui.voice_design_panel import VoiceDesignPanel
 from gemvox.ui.voice_replication_panel import VoiceReplicationPanel
 from gemvox.ui.voice_library_panel import VoiceLibraryPanel
 from gemvox.ui.settings_panel import SettingsPanel
+from gemvox.ui.live_reader_panel import LiveDocumentReaderPanel
 from gemvox.ui.progress_tracker import SynthesisProgressTracker
 from gemvox.ui.accessible_text import AccessibleTextArea
 from gemvox.ui.dialogs import (
@@ -78,6 +79,7 @@ class MainWindow(QMainWindow):
             tr("tab_design"),
             tr("tab_replication"),
             tr("tab_library"),
+            tr("tab_reader"),
             tr("tab_settings"),
         ]
         self._alive = True
@@ -108,6 +110,11 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._alive = False
         self._focus_restore_timer.stop()
+        if hasattr(self, "tab_reader"):
+            try:
+                self.tab_reader.shutdown()
+            except Exception:
+                pass
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
@@ -157,8 +164,8 @@ class MainWindow(QMainWindow):
         dlg = WelcomeTourDialog(self)
         res = dlg.exec()
         if res == WelcomeTourDialog.ID_GO_SETTINGS:
-            self.switch_tab(5)
-            self.focus_tab_primary_control(5)
+            self.switch_tab(6)
+            self.focus_tab_primary_control(6)
         if config.get("auto_check_updates", True) and not self._startup_update_checked:
             self._start_startup_update_check()
 
@@ -238,6 +245,7 @@ class MainWindow(QMainWindow):
         m_tab4 = tabs_menu.addAction(tr("menu_tab4"))
         m_tab5 = tabs_menu.addAction(tr("menu_tab5"))
         m_tab6 = tabs_menu.addAction(tr("menu_tab6"))
+        m_tab7 = tabs_menu.addAction(tr("menu_tab7"))
         tabs_menu.addSeparator()
         m_next_tab = tabs_menu.addAction(tr("menu_next_tab"))
         m_prev_tab = tabs_menu.addAction(tr("menu_prev_tab"))
@@ -294,6 +302,7 @@ class MainWindow(QMainWindow):
         m_tab4.triggered.connect(lambda *_: self.switch_tab(3))
         m_tab5.triggered.connect(lambda *_: self.switch_tab(4))
         m_tab6.triggered.connect(lambda *_: self.switch_tab(5))
+        m_tab7.triggered.connect(lambda *_: self.switch_tab(6))
         m_next_tab.triggered.connect(lambda *_: self.cycle_tab(forward=True))
         m_prev_tab.triggered.connect(lambda *_: self.cycle_tab(forward=False))
 
@@ -335,12 +344,13 @@ class MainWindow(QMainWindow):
         apply_accessible(self.tabs, name="Studio Workspace Tabs")
         apply_accessible(self.tabs.tabBar(), name="Studio Workspace Tabs")
 
-        # 6 Dedicated Accessible Tabs
+        # 7 Dedicated Accessible Tabs
         self.tab_single = SingleSpeakerPanel(self.tabs)
         self.tab_multi = MultiSpeakerPanel(self.tabs)
         self.tab_design = VoiceDesignPanel(self.tabs)
         self.tab_replication = VoiceReplicationPanel(self.tabs)
         self.tab_library = VoiceLibraryPanel(self.tabs)
+        self.tab_reader = LiveDocumentReaderPanel(self.tabs)
         self.tab_settings = SettingsPanel(self.tabs)
 
         self.tabs.addTab(self.tab_single, clean_mnemonic(self.tab_names[0]))
@@ -348,7 +358,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_design, clean_mnemonic(self.tab_names[2]))
         self.tabs.addTab(self.tab_replication, clean_mnemonic(self.tab_names[3]))
         self.tabs.addTab(self.tab_library, clean_mnemonic(self.tab_names[4]))
-        self.tabs.addTab(self.tab_settings, clean_mnemonic(self.tab_names[5]))
+        self.tabs.addTab(self.tab_reader, clean_mnemonic(self.tab_names[5]))
+        self.tabs.addTab(self.tab_settings, clean_mnemonic(self.tab_names[6]))
 
         ws_layout.addWidget(self.tabs, 1)
         root_layout.addLayout(ws_layout, 1)
@@ -433,7 +444,11 @@ class MainWindow(QMainWindow):
                 return True
 
         if (ctrl and not alt and not shift) or (alt and not ctrl and not shift):
-            if Qt.Key_1 <= key <= Qt.Key_6:
+            if Qt.Key_1 <= key <= Qt.Key_7:
+                return True
+
+        if alt and not ctrl and not shift and self.tabs.currentIndex() == 5:
+            if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown):
                 return True
 
         if ctrl and not alt and key in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_PageDown, Qt.Key_PageUp):
@@ -496,10 +511,25 @@ class MainWindow(QMainWindow):
                     self.focus_tab_primary_control(self.tabs.currentIndex(), immediate=True)
                 return True
 
-        # 1. Direct tab selection: Ctrl+1..6 or Alt+1..6
+        # 1. Direct tab selection: Ctrl+1..7 or Alt+1..7
         if (ctrl and not alt and not shift) or (alt and not ctrl and not shift):
-            if Qt.Key_1 <= key <= Qt.Key_6:
+            if Qt.Key_1 <= key <= Qt.Key_7:
                 self.switch_tab(key - Qt.Key_1)
+                return True
+
+        # 1b. Live Document Reader live navigation shortcuts (Tab 6)
+        if alt and not ctrl and not shift and self.tabs.currentIndex() == 5:
+            if key == Qt.Key_Up:
+                self.tab_reader.on_prev_paragraph()
+                return True
+            if key == Qt.Key_Down:
+                self.tab_reader.on_next_paragraph()
+                return True
+            if key == Qt.Key_PageUp:
+                self.tab_reader.on_prev_page()
+                return True
+            if key == Qt.Key_PageDown:
+                self.tab_reader.on_next_page()
                 return True
 
         # 2. Next tab: Ctrl+Tab or Ctrl+PageDown
@@ -526,7 +556,11 @@ class MainWindow(QMainWindow):
                 self.on_menu_play()
                 return True
             if key == Qt.Key_Q:
-                audio_player.stop(announce=True)
+                if self.tabs.currentIndex() == 5:
+                    self.tab_reader.on_stop()
+                    audio_player.stop(announce=False)
+                else:
+                    audio_player.stop(announce=True)
                 return True
 
         if not ctrl and not alt and not shift:
@@ -580,7 +614,10 @@ class MainWindow(QMainWindow):
                 self.on_menu_open_output()
                 return True
             if key == Qt.Key_P:
-                audio_player.cycle_speed(announce=True)
+                if self.tabs.currentIndex() == 5:
+                    self.tab_reader.cycle_speed()
+                else:
+                    audio_player.cycle_speed(announce=True)
                 return True
 
         if alt and shift and not ctrl:
@@ -605,7 +642,8 @@ class MainWindow(QMainWindow):
             2: set("NGLDCYS"),
             3: set("NRBCSWMVY"),
             4: set("SLGDXBVUYCR"),
-            5: set("KCGDWMVLRBUS"),
+            5: set("DUEVRXCMLBKJNS"),
+            6: set("KCGDWMVLRBUS"),
         }
         return ch in mapping.get(sel, set())
 
@@ -778,6 +816,56 @@ class MainWindow(QMainWindow):
                 return True
 
         elif sel == 5:
+            p = self.tab_reader
+            if ch == "D":
+                p.on_open_file()
+                return True
+            if ch == "U":
+                p.on_open_url()
+                return True
+            if ch == "E":
+                p.combo_engine.setFocus()
+                return True
+            if ch == "V":
+                p.combo_voice.setFocus()
+                return True
+            if ch == "R":
+                p.list_paragraphs.setFocus()
+                return True
+            if ch == "X":
+                p.txt_page.setFocus()
+                return True
+            if ch == "C":
+                p.combo_qa_scope.setFocus()
+                return True
+            if ch == "M":
+                if p.btn_summarize.isEnabled():
+                    p.on_summarize()
+                return True
+            if ch == "L":
+                if p.btn_translate.isEnabled():
+                    p.on_translate()
+                return True
+            if ch == "B":
+                if p.btn_read_answer.isEnabled():
+                    p.on_read_answer()
+                return True
+            if ch == "K":
+                p.txt_question.setFocus()
+                return True
+            if ch == "J":
+                if p.btn_ask.isEnabled():
+                    p.on_ask_question()
+                return True
+            if ch == "N":
+                p.txt_qa_history.setFocus()
+                return True
+            if ch == "S":
+                if p.btn_export.isEnabled():
+                    p.on_export_audio()
+                return True
+
+        elif sel == 6:
             p = self.tab_settings
             if ch == "K":
                 p.txt_key.setFocus()
@@ -871,6 +959,12 @@ class MainWindow(QMainWindow):
             elif sel == 4:
                 target = self.tab_library.txt_search
             elif sel == 5:
+                target = (
+                    self.tab_reader.list_paragraphs
+                    if self.tab_reader.session.document is not None
+                    else self.tab_reader.btn_open_file
+                )
+            elif sel == 6:
                 target = self.tab_settings.txt_key
             if target is not None and target.isVisible():
                 refresh_accessible_focus(target, force_nudge=True)
@@ -963,6 +1057,9 @@ class MainWindow(QMainWindow):
             refresh_accessible_focus(self.tab_single.text_ctrl, force_nudge=True)
 
     def on_menu_open_script(self, *args):
+        if self.tabs.currentIndex() == 5:
+            self.tab_reader.on_open_file()
+            return
         path_str, _ = QFileDialog.getOpenFileName(
             self,
             tr("dlg_open_script_title"),
@@ -984,6 +1081,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, tr("dlg_open_script_title"), err_msg)
 
     def on_menu_open_url(self, *args):
+        if self.tabs.currentIndex() == 5:
+            self.tab_reader.on_open_url()
+            return
         dlg = OpenGoogleDocsDialog(self)
         if dlg.exec() == OpenGoogleDocsDialog.DialogCode.Accepted and dlg.loaded_text:
             self._load_extracted_text_into_active_tab(dlg.loaded_text)
@@ -1023,6 +1123,8 @@ class MainWindow(QMainWindow):
             self.tab_single.on_save()
         elif sel == 1:
             self.tab_multi.on_save()
+        elif sel == 5:
+            self.tab_reader.on_export_audio()
 
     def on_menu_history(self, *args):
         dlg = GenerationHistoryDialog(self)
@@ -1049,6 +1151,8 @@ class MainWindow(QMainWindow):
             self.tab_multi.on_play_stop()
         elif sel == 2:
             self.tab_design.on_play_preview()
+        elif sel == 5:
+            self.tab_reader.on_play_pause()
         else:
             audio_player.toggle_play_pause(announce=True)
 
@@ -1074,8 +1178,8 @@ class MainWindow(QMainWindow):
         dlg = HelpDialog(self)
         res = dlg.exec()
         if res == WelcomeTourDialog.ID_GO_SETTINGS:
-            self.switch_tab(5)
-            self.focus_tab_primary_control(5)
+            self.switch_tab(6)
+            self.focus_tab_primary_control(6)
 
     def on_menu_check_updates(self, *args):
         dlg = UpdateDialog(self)

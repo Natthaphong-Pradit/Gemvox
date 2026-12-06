@@ -1,3 +1,20 @@
+# Gemvox v1.2.3: Live Document Reader, Gemini OCR & Document Q&A
+
+## What's New in This Release
+
+### 1. Live Document Reader Tab (`Ctrl+6`)
+* **Page- and Paragraph-Aware Document Loading:** Load PDF, DOCX, TXT, MD, HTML, Google Docs/Web URLs, and image files organized cleanly by page and paragraph, with optional PDF page range selection (e.g., `1-5`).
+* **Built-in Gemini Multimodal OCR:** Automatically transcribes scanned PDF pages (rendered via `PySide6.QtPdf`) and image files (`.png`, `.jpg`, `.webp`, `.bmp`, `.tiff`) using Gemini Multimodal OCR while preserving original language (Thai, English, etc.) and reading order.
+
+### 2. Dual-Engine Live Playback & Keyboard Navigation
+* **Selectable Dual-Engine Audio:** Switch seamlessly between **Gemini TTS Pre-fetch Queue** (100% verbatim accuracy with background lookahead caching) and **Gemini Live** (ultra-low latency WebSocket PCM streaming).
+* **Live Keyboard Controls:** Play/Pause (`Alt+P`), Stop (`Alt+Q`), Previous/Next Paragraph (`Alt+Up` / `Alt+Down`), Previous/Next Page (`Alt+PageUp` / `Alt+PageDown`), Playback Speed (`Ctrl+Shift+P`), and Export Audio to WAV (`Ctrl+S` / `Alt+S` for Current Page or Entire Document).
+
+### 3. Document Q&A (Chat with Document)
+* **Interactive Q&A, Summarize & Translate:** Ask questions, generate structured summaries (`Alt+M`), or translate (`Alt+L`) scoped to either the **Current Page** or the **Entire Document**, plus **Read Answer Aloud (`Alt+B`)**.
+
+---
+
 # Gemvox v1.2.2: Security Enhancements & Accessible Synthesis Progress
 
 ## What's New in This Release

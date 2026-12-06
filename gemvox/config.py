@@ -73,6 +73,9 @@ DEFAULT_CONFIG = {
     "player_speed": 1.0,
     "player_loop": False,
     "auto_check_updates": True,
+    "reader_engine": "tts_queue",
+    "reader_ocr_enabled": True,
+    "reader_qa_scope": "page",
     "custom_voices": [],
     "custom_styles": []
 }
