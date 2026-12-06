@@ -1,3 +1,17 @@
+# Gemvox v1.2.3.1: Live Document Reader Hotfix & Regression Patch
+
+## Bug Fixes & Stability
+
+### Live Document Reader Playback Fixes
+* **Fixed Silent Playback in Gemini TTS Pre-fetch Queue:** Resolved a queue race condition in `StreamingAudioPlayer` where calling `stop()` prior to `start()` left a stale `"stop"` sentinel in the playback queue, causing the audio consumer thread to exit immediately without playing synthesized PCM audio. The queue is now cleanly drained on both `start()` and `stop()`, and audio device errors are surfaced directly to the user.
+* **Fixed Gemini Live Streaming Voice Resolution Error:** Resolved `AttributeError: 'TTSEngine' object has no attribute '_resolve_prebuilt_voice'` when using the **Gemini Live** streaming engine. Voice resolution now properly uses `TTSEngine._resolve_voice_and_style()` with prebuilt studio voice validation (`PREBUILT_VOICE_NAMES`) and supports both `server_content.model_turn.parts` and `response.data` audio chunks.
+
+### Documentation & Automated Regression Testing
+* **Updated Help Guide & Welcome Tour:** Updated the 4-step Welcome Tour and 7-chapter F1 User Guide (English & Thai) to reflect the Live Document Reader (`Ctrl+6`), Settings (`Ctrl+7`), Gemini OCR, Dual-Engine Live Playback, and Document Q&A.
+* **Added Streaming Playback Regression Tests:** Added automated verification in `test_gemvox.py` covering `stop() -> start() -> push_marker() -> push_pcm() -> push_eof()` output stream delivery and Gemini Live voice resolution to prevent future regressions.
+
+---
+
 # Gemvox v1.2.3: Live Document Reader, Gemini OCR & Document Q&A
 
 ## What's New in This Release

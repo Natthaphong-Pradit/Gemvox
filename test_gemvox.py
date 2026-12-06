@@ -63,7 +63,7 @@ def _verify_accessibility(root_widget) -> tuple[bool, str]:
 
 def main():
     print("=" * 65)
-    print(" GEMVOX v1.2.3 DIAGNOSTIC & UNIVERSAL DESIGN TEST")
+    print(" GEMVOX v1.2.3.1 DIAGNOSTIC & UNIVERSAL DESIGN TEST")
     print("=" * 65)
     all_ok = True
 
@@ -437,10 +437,51 @@ def main():
             assert session.engine_mode == ENGINE_GEMINI_LIVE
             session.engine_mode = ENGINE_TTS_QUEUE
 
-            # Speed cycling on StreamingAudioPlayer
+            # Speed cycling & stop->start playback verification on StreamingAudioPlayer
             sp = StreamingAudioPlayer()
             sp.set_speed(1.0)
             assert sp.cycle_speed() == 1.25
+
+            written_chunks = []
+            seen_markers = []
+            done_evt = __import__("threading").Event()
+
+            class _FakeRawOutputStream:
+                def __init__(self, **kw):
+                    pass
+                def start(self):
+                    pass
+                def write(self, data):
+                    written_chunks.append(bytes(data))
+                def stop(self):
+                    pass
+                def abort(self):
+                    pass
+                def close(self):
+                    pass
+
+            with patch("gemvox.core.live_reader.sd") as fake_sd:
+                fake_sd.RawOutputStream = _FakeRawOutputStream
+                sp.set_callbacks(
+                    on_marker=lambda tag, payload: seen_markers.append((tag, payload)),
+                    on_finished=lambda: done_evt.set(),
+                )
+                # Calling stop() before start() must NOT poison the queue
+                sp.stop()
+                sp.start()
+                sp.push_marker("start_para", (0, 0))
+                sp.push_pcm(b"\x01\x02" * 512)
+                sp.push_eof()
+                assert done_evt.wait(timeout=3.0), "StreamingAudioPlayer did not finish playback"
+                assert seen_markers == [("start_para", (0, 0))], f"Unexpected markers: {seen_markers}"
+                assert sum(len(c) for c in written_chunks) > 0, "No PCM bytes were written to output stream!"
+
+            # Verify voice resolution for Gemini Live does not raise AttributeError
+            from gemvox.core.tts_engine import PREBUILT_VOICE_NAMES, tts_engine as _te
+            from gemvox.core.updater import parse_version
+            rv, _ = _te._resolve_voice_and_style("Kore", None)
+            assert PREBUILT_VOICE_NAMES.get(rv.lower()) == "Kore"
+            assert parse_version("1.2.3.1") > parse_version("1.2.3")
 
             # Export WAV mock
             fake_pcm = b"\x00\x00" * 2400  # 0.1s silence at 24kHz int16
@@ -470,7 +511,7 @@ def main():
 
     print("=" * 65)
     if all_ok:
-        print(" ALL DIAGNOSTIC TESTS PASSED! Gemvox v1.2.3 is ready to run.")
+        print(" ALL DIAGNOSTIC TESTS PASSED! Gemvox v1.2.3.1 is ready to run.")
         print(" You can start Gemvox normally using 'Gemvox.bat' or 'python gemvox.py'.")
     else:
         print(" SOME CHECKS FAILED. Please review the missing dependencies above.")

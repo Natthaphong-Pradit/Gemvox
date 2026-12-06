@@ -19,7 +19,7 @@ from gemvox.config import config
 from gemvox.core.audio_player import SPEED_PRESETS, audio_player
 from gemvox.core.client import client_manager
 from gemvox.core.document_loader import DocumentModel
-from gemvox.core.tts_engine import tts_engine
+from gemvox.core.tts_engine import PREBUILT_VOICE_NAMES, tts_engine
 
 try:
     import sounddevice as sd
@@ -33,8 +33,9 @@ ENGINE_GEMINI_LIVE = "gemini_live"
 GEMINI_LIVE_MODELS: Tuple[str, ...] = (
     "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-2.5-flash-native-audio-preview-09-2025",
-    "gemini-live-2.5-flash-preview",
     "gemini-2.0-flash-live-001",
+    "gemini-live-2.5-flash-preview",
+    "gemini-2.0-flash-exp",
 )
 
 LIVE_READER_SYSTEM_INSTRUCTION = (
@@ -69,6 +70,7 @@ class StreamingAudioPlayer:
         self._volume: int = max(0, min(100, int(config.get("player_volume", 100))))
         self._marker_callback: Optional[Callable[[str, Any], None]] = None
         self._finished_callback: Optional[Callable[[], None]] = None
+        self._error_callback: Optional[Callable[[str], None]] = None
 
     @property
     def is_playing(self) -> bool:
@@ -99,10 +101,12 @@ class StreamingAudioPlayer:
         self,
         on_marker: Optional[Callable[[str, Any], None]] = None,
         on_finished: Optional[Callable[[], None]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
     ):
         with self._lock:
             self._marker_callback = on_marker
             self._finished_callback = on_finished
+            self._error_callback = on_error
 
     def set_speed(self, speed: float):
         if speed in SPEED_PRESETS:
@@ -122,12 +126,21 @@ class StreamingAudioPlayer:
         with self._lock:
             self._volume = max(0, min(100, int(volume)))
 
+    def _drain_queue(self):
+        """Remove any stale items from the playback queue."""
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+
     def start(self):
-        """Start the streaming consumer thread if not already running."""
+        """Start the streaming consumer thread with a clean queue."""
         with self._lock:
             if self._active and self._worker_thread and self._worker_thread.is_alive():
                 self._paused = False
                 return
+            self._drain_queue()
             self._stop_event.clear()
             self._paused = False
             self._active = True
@@ -164,14 +177,11 @@ class StreamingAudioPlayer:
             self._active = False
             stream = self._active_stream
             self._active_stream = None
+            worker = self._worker_thread
 
-        # Drain queue quickly
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
-        self._queue.put(("stop", None))
+        self._drain_queue()
+        if worker is not None and worker.is_alive():
+            self._queue.put(("stop", None))
 
         if stream is not None:
             try:
@@ -179,10 +189,11 @@ class StreamingAudioPlayer:
             except Exception:
                 pass
 
-        worker = self._worker_thread
         if worker is not None and worker is not threading.current_thread() and worker.is_alive():
             worker.join(timeout=0.5)
-        self._worker_thread = None
+        self._drain_queue()
+        with self._lock:
+            self._worker_thread = None
 
     def _transform_pcm(self, pcm: bytes, speed: float, volume: int, phase: float) -> Tuple[bytes, float]:
         """Apply linear resampling for speed and volume scaling on 16-bit mono PCM."""
@@ -232,24 +243,28 @@ class StreamingAudioPlayer:
         chunk_bytes = 4096 * self._sampwidth  # ~170ms chunks at 24kHz
 
         try:
-            if sd is not None:
-                try:
-                    stream = sd.RawOutputStream(
-                        samplerate=self._sample_rate,
-                        channels=self._channels,
-                        dtype="int16",
-                        blocksize=2048,
-                        latency="high",
-                    )
-                except Exception:
-                    stream = sd.RawOutputStream(
-                        samplerate=self._sample_rate,
-                        channels=self._channels,
-                        dtype="int16",
-                    )
-                stream.start()
-                with self._lock:
-                    self._active_stream = stream
+            if sd is None:
+                err_cb = self._error_callback
+                if err_cb:
+                    err_cb("sounddevice audio driver is not available.")
+                return
+            try:
+                stream = sd.RawOutputStream(
+                    samplerate=self._sample_rate,
+                    channels=self._channels,
+                    dtype="int16",
+                    blocksize=2048,
+                    latency="high",
+                )
+            except Exception:
+                stream = sd.RawOutputStream(
+                    samplerate=self._sample_rate,
+                    channels=self._channels,
+                    dtype="int16",
+                )
+            stream.start()
+            with self._lock:
+                self._active_stream = stream
 
             while not self._stop_event.is_set():
                 try:
@@ -288,8 +303,13 @@ class StreamingAudioPlayer:
                         if stream is not None and out_pcm and not self._stop_event.is_set():
                             try:
                                 stream.write(out_pcm)
-                            except Exception:
+                            except Exception as write_err:
+                                if not self._stop_event.is_set() and self._error_callback:
+                                    self._error_callback(f"Audio playback error: {write_err}")
                                 break
+        except Exception as open_err:
+            if not self._stop_event.is_set() and self._error_callback:
+                self._error_callback(f"Audio output stream error: {open_err}")
         finally:
             if stream is not None:
                 try:
@@ -344,6 +364,7 @@ class LiveReaderSession:
         self.player.set_callbacks(
             on_marker=self._on_player_marker,
             on_finished=self._on_player_finished,
+            on_error=self._emit_error,
         )
 
     @property
@@ -664,7 +685,12 @@ class LiveReaderSession:
         from google.genai import types
 
         client = client_manager.get_client()
-        voice_name = tts_engine._resolve_prebuilt_voice(self.voice) or "Kore"
+        resolved_voice, _ = tts_engine._resolve_voice_and_style(self.voice, None)
+        voice_name = (
+            PREBUILT_VOICE_NAMES.get(resolved_voice.lower(), "Kore")
+            if resolved_voice
+            else "Kore"
+        )
         live_config = types.LiveConnectConfig(
             response_modalities=["AUDIO"],
             system_instruction=types.Content(
@@ -710,14 +736,23 @@ class LiveReaderSession:
                             if not sc:
                                 continue
                             mt = getattr(sc, "model_turn", None)
+                            got_part_audio = False
                             if mt and getattr(mt, "parts", None):
                                 for part in mt.parts:
                                     inline = getattr(part, "inline_data", None)
                                     if inline and getattr(inline, "data", None):
                                         raw_pcm = tts_engine._decode_inline_audio(inline.data)
                                         if raw_pcm:
+                                            got_part_audio = True
                                             self.player.push_pcm(raw_pcm)
                                             para_buf.extend(raw_pcm)
+                            if not got_part_audio:
+                                direct_data = getattr(response, "data", None)
+                                if direct_data:
+                                    raw_pcm = tts_engine._decode_inline_audio(direct_data)
+                                    if raw_pcm:
+                                        self.player.push_pcm(raw_pcm)
+                                        para_buf.extend(raw_pcm)
                             if getattr(sc, "turn_complete", False):
                                 break
 

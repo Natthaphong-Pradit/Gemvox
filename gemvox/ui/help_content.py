@@ -4,7 +4,7 @@
 WELCOME_TOUR_STEPS = {
     "en": [
         {
-            "title": "Welcome to Gemvox Studio v1.2.3",
+            "title": "Welcome to Gemvox Studio v1.2.3.1",
             "body": (
                 "Welcome to Gemvox — your accessible desktop studio for Google Gemini Text-to-Speech "
                 "and Live Document Reading.\n\n"
@@ -74,7 +74,7 @@ WELCOME_TOUR_STEPS = {
     ],
     "th": [
         {
-            "title": "ยินดีต้อนรับสู่ Gemvox Studio v1.2.3",
+            "title": "ยินดีต้อนรับสู่ Gemvox Studio v1.2.3.1",
             "body": (
                 "ยินดีต้อนรับสู่ Gemvox — สตูดิโอสังเคราะห์เสียงพูด AI และระบบอ่านเอกสารสด "
                 "ขับเคลื่อนด้วย Google Gemini\n\n"
@@ -156,7 +156,7 @@ HELP_SECTIONS = {
                 "====================================================================\n"
                 "1. QUICK START, SETUP & API KEY SECURITY (STEP-BY-STEP)\n"
                 "====================================================================\n\n"
-                "Welcome to Gemvox Studio v1.2.3! Follow these 4 steps to start:\n\n"
+                "Welcome to Gemvox Studio v1.2.3.1! Follow these 4 steps to start:\n\n"
                 "STEP 1: OBTAIN & SAVE YOUR GEMINI API KEY\n"
                 "  1. Press Ctrl+7 to open the 'Settings' tab.\n"
                 "  2. Press Alt+G ('Get API Key') to open Google AI Studio in your web browser.\n"
@@ -400,7 +400,7 @@ HELP_SECTIONS = {
                 "====================================================================\n"
                 "1. เริ่มต้นใช้งาน การตั้งค่า และความปลอดภัย API KEY (ทีละขั้นตอน)\n"
                 "====================================================================\n\n"
-                "ยินดีต้อนรับสู่ Gemvox Studio v1.2.3! ทำตาม 4 ขั้นตอนง่ายๆ เพื่อเริ่มต้นใช้งาน:\n\n"
+                "ยินดีต้อนรับสู่ Gemvox Studio v1.2.3.1! ทำตาม 4 ขั้นตอนง่ายๆ เพื่อเริ่มต้นใช้งาน:\n\n"
                 "ขั้นตอนที่ 1: การรับและตั้งค่ารหัส GEMINI API KEY\n"
                 "  1. กด Ctrl+7 เพื่อเปิดแท็บ 'การตั้งค่า (Settings)'\n"
                 "  2. กดปุ่ม Alt+G ('รับรหัส API Key') เพื่อเปิดเว็บ Google AI Studio บนเบราว์เซอร์ของคุณ\n"
